@@ -38,7 +38,12 @@ class ProviderRouter:
         megabox: MegaboxClient | None = None,
     ) -> None:
         self.cgv = cgv or CGVClient(config)
-        self.megabox = megabox or MegaboxClient(config)
+        self.megabox = megabox
+        if megabox is None and any(
+            w.get("enabled", True) and w.get("provider") == "megabox"
+            for w in config.get("watchers", [])
+        ):
+            self.megabox = MegaboxClient(config)
 
     def client_for(self, watcher: dict[str, Any]):
         provider = str(watcher.get("provider", "cgv")).lower()
@@ -50,11 +55,13 @@ class ProviderRouter:
 
     def start_cycle(self) -> None:
         self.cgv.start_cycle()
-        self.megabox.start_cycle()
+        if self.megabox is not None:
+            self.megabox.start_cycle()
 
     def close(self) -> None:
         self.cgv.close()
-        self.megabox.close()
+        if self.megabox is not None:
+            self.megabox.close()
 
     def active_dates(self, watcher: dict[str, Any], today: date | None = None) -> list[str]:
         return self.client_for(watcher).active_dates(watcher, today=today)
