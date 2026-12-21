@@ -1,4 +1,4 @@
-# 영화 예매 알리미 v5.0.1 — CGV IMAX + 메가박스 DOLBY CINEMA
+# 영화 예매 알리미 v5.1 — CGV IMAX + 메가박스 DOLBY CINEMA
 # 모든 사용자 표시 시간은 코드에서 Asia/Seoul(KST)로 고정합니다.
 # Telegram 비밀값은 GitHub Secrets에서만 읽습니다.
 # 필요 Secret: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_IDS (개인 chat id 정확히 1개)
@@ -21,70 +21,21 @@ cgv:
   request_delay_seconds: 0.2
   circuit_breaker_failures: 3
 
-megabox:
-  timeout_seconds: 8
-  request_delay_seconds: 0.3
-  circuit_breaker_failures: 3
-  # selftest는 현재부터 이 범위에서 비어 있지 않은 상영표를 하나 찾아
-  # playSchdlNo + 상영관 식별 필드까지 실제 응답으로 검증합니다.
-  schema_probe_days: 4
-  # 운영 중에도 5분마다 현재/근일 비어 있지 않은 상영표를 canary로 확인합니다.
-  runtime_canary_interval_seconds: 300
-
 log_level: "INFO"
 
 watchers:
-  - id: "cgv_yongsan_odyssey_imax_20260829_30"
-    name: "CGV 용산 IMAX · 오디세이 · 8/29-30"
+  - id: "cgv_yongsan_dune3_imax_20270104_08"
+    name: "CGV 용산 IMAX · 듄 파트 3 · 1/4-8"
     enabled: true
     provider: "cgv"
     theater_code: "0013"
     theater_name: "용산아이파크몰"
     alert_title: "용산 IMAX"
     hall_keywords: ["IMAX", "아이맥스"]
-    movie_keywords: ["오디세이"]
+    movie_keywords: ["듄-파트 3", "듄-파트3", "듄: 파트 3", "듄: 파트3", "듄:파트 3", "듄:파트3", "듄 파트 3", "듄 파트3", "듄파트3", "듄파트 3", "듄- 파트 3", "Dune: Part Three"]
     dates:
-      - "2026-08-29"
-      - "2026-08-30"
-
-  - id: "cgv_cheonho_odyssey_imax_20260829_30"
-    name: "CGV 천호 IMAX · 오디세이 · 8/29-30"
-    enabled: true
-    provider: "cgv"
-    theater_code: "0199"
-    theater_name: "천호"
-    alert_title: "천호 IMAX"
-    hall_keywords: ["IMAX", "아이맥스"]
-    movie_keywords: ["오디세이"]
-    dates:
-      - "2026-08-29"
-      - "2026-08-30"
-
-  - id: "cgv_gwanggyo_odyssey_imax_20260829_30"
-    name: "CGV 광교 IMAX · 오디세이 · 8/29-30"
-    enabled: true
-    provider: "cgv"
-    theater_code: "0257"
-    theater_name: "광교"
-    alert_title: "광교 IMAX"
-    hall_keywords: ["IMAX", "아이맥스"]
-    movie_keywords: ["오디세이"]
-    dates:
-      - "2026-08-29"
-      - "2026-08-30"
-
-  - id: "megabox_suwonak_dolby_odyssey_spiderman_20260815_17"
-    name: "메가박스 수원AK Dolby · 오디세이+스파이더맨 · 8/15-17"
-    enabled: true
-    provider: "megabox"
-    theater_code: "0052"
-    area_code: "30"
-    theater_name: "수원AK플라자(수원역)"
-    alert_title: "수원AK Dolby"
-    # Dolby Atmos / DOLBY VISION+ATMOS는 통과시키지 않습니다.
-    hall_keywords: ["DOLBY CINEMA"]
-    movie_keywords: ["오디세이", "스파이더맨 브랜드 뉴 데이"]
-    dates:
-      - "2026-08-15"
-      - "2026-08-16"
-      - "2026-08-17"
+      - "2027-01-04"
+      - "2027-01-05"
+      - "2027-01-06"
+      - "2027-01-07"
+      - "2027-01-08"
