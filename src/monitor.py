@@ -288,12 +288,16 @@ class Monitor:
         runtime_seconds = max(1.0, float(runtime_minutes) * 60.0)
         next_tick = started
         logger.info(
-            "v5 감시 시작: %d초 주기, 최대 %.1f분, watcher %d개",
+            "v5.1 감시 시작: %d초 주기, 최대 %.1f분, watcher %d개",
             self.interval,
             runtime_minutes,
             len(self.watchers),
         )
+        last_date = max(d for w in self.watchers for d in w["dates"])
         while not self.stop_event.is_set():
+            if self.now_fn().date().isoformat() > last_date:
+                logger.info("모든 감시 날짜 종료: %s", last_date)
+                break
             if self.monotonic() - started >= runtime_seconds:
                 break
             cycle_started = self.monotonic()
