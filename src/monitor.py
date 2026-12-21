@@ -233,8 +233,11 @@ class Monitor:
                         date_raw,
                         len(date_schedules),
                     )
-                    rich = build_rich_alert(watcher["alert_title"], date_schedules, detected_at)
-                    plain = build_plain_alert(watcher["alert_title"], date_schedules, detected_at)
+                    title = watcher["alert_title"]
+                    if any(item.get("source") == "@cgvimax" for item in date_schedules):
+                        title += " · 공개 공지 @cgvimax"
+                    rich = build_rich_alert(title, date_schedules, detected_at)
+                    plain = build_plain_alert(title, date_schedules, detected_at)
                     if self.telegram.send_alert(rich, plain):
                         delivered_keys = {showtime_key(item) for item in date_schedules}
                         known.update(delivered_keys)
@@ -258,6 +261,8 @@ class Monitor:
                             watcher["name"],
                             date_raw,
                         )
+            elif result["failed_dates"] or result.get("provider_error"):
+                logger.warning("[%s] 조회 불완전: %s", watcher["name"], self._health_detail(result))
             else:
                 logger.info(
                     "[%s] 신규 회차 없음 (매칭 %d개, 실패 날짜 %d개)",
@@ -288,7 +293,7 @@ class Monitor:
         runtime_seconds = max(1.0, float(runtime_minutes) * 60.0)
         next_tick = started
         logger.info(
-            "v5.1 감시 시작: %d초 주기, 최대 %.1f분, watcher %d개",
+            "v5.2 감시 시작: %d초 주기, 최대 %.1f분, watcher %d개",
             self.interval,
             runtime_minutes,
             len(self.watchers),
