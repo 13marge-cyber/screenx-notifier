@@ -5,7 +5,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
 import requests
@@ -108,6 +108,7 @@ class CGVClient:
         self._cache: dict[tuple[str, str, str], FetchResult] = {}
         self._consecutive_request_failures: dict[tuple[str, str], int] = {}
         self._circuit_open: set[tuple[str, str]] = set()
+        self._probe_due: dict[tuple[str, str], float] = {}
         self._last_request_at: float | None = None
 
     def start_cycle(self) -> None:
@@ -299,6 +300,7 @@ class CGVClient:
         failed_dates: list[str] = []
         errors: dict[str, str] = {}
         error_kinds: dict[str, str] = {}
+        has_rows = False
         for date_raw in dates:
             result = self.fetch_date(
                 watcher["theater_code"], watcher.get("co_cd", "A420"), date_raw
@@ -308,9 +310,24 @@ class CGVClient:
                 errors[date_raw] = result.error
                 error_kinds[date_raw] = result.error_kind or "unknown"
                 continue
+            has_rows |= bool(result.rows)
             schedules.extend(self._filter_rows(watcher, date_raw, result.rows))
+        # An empty future schedule is normal. Confirm the site still serves
+        # real rows, at most every five minutes while healthy.
+        site = (watcher["theater_code"], watcher.get("co_cd", "A420"))
+        provider_error = None
+        if dates and not failed_dates and not has_rows and self.monotonic() >= self._probe_due.get(site, 0):
+            current = today or today_kst()
+            for offset in (0, 1):
+                check = self.fetch_date(*site, (current + timedelta(days=offset)).strftime("%Y%m%d"))
+                if check.rows and not check.error:
+                    self._probe_due[site] = self.monotonic() + 300
+                    break
+            else:
+                provider_error = "CGV 오늘·내일 상영표 모두 확인 불가"
         schedules.sort(key=lambda item: (item["date_raw"], item["movie"], item["hall"], item["start"]))
         return {
+            "provider_error": provider_error,
             "schedules": schedules,
             "failed_dates": failed_dates,
             "errors": errors,
