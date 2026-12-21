@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import logging
+from html import unescape
+from html.parser import HTMLParser
+from urllib.parse import urlsplit, parse_qs
 import re
 import time
 from dataclasses import dataclass
@@ -89,6 +92,54 @@ def _looks_like_showtime_row(row: dict[str, Any]) -> bool:
     return isinstance(movie, str) and bool(movie.strip()) and bool(hall) and start is not None
 
 
+DUNE_WATCH = "cgv_yongsan_dune3_imax_20270104_08"
+CHANNEL = "https://t.me/s/cgvimax"
+
+
+class OpeningLinks(HTMLParser):
+    """Read only public time links. Never follow an address from channel content."""
+    def __init__(self):
+        super().__init__()
+        self.href = ""
+        self.label = ""
+        self.valid = 0
+        self.entries = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.href = dict(attrs).get("href") or ""
+            self.label = ""
+
+    def handle_data(self, data):
+        if self.href:
+            self.label += data
+
+    def handle_endtag(self, tag):
+        if tag != "a" or not self.href:
+            return
+        href, self.href = unescape(self.href), ""
+        if not href.startswith("https://cgv.co.kr/cnm/movieBook/movie?"):
+            return
+        q = parse_qs(urlsplit(href).query, max_num_fields=40)
+        day = q.get("scnYmd", [""])[0]
+        label = self.label.strip()
+        if (q.get("siteNo") != ["0013"] or q.get("scnsNo") != ["018"]
+                or not re.fullmatch(r"[0-9]{8}", day)
+                or not re.fullmatch(r"[0-9]{2}:[0-9]{2}", label)
+                or not parse_cgv_time(label)):
+            return
+        self.valid += 1
+        if q.get("movNo") == ["30001790"]:
+            self.entries.add((day, label))
+
+
+def known_openings(day, start):
+    # Confirmed in the CGV UI and channel posts 67/68 on 2026-12-21.
+    return day in ("20270104", "20270105") and start in (
+        "07:00", "10:05", "13:10", "16:15", "19:20", "22:25", "25:30"
+    )
+
+
 class CGVClient:
     def __init__(
         self,
@@ -109,13 +160,16 @@ class CGVClient:
         self._consecutive_request_failures: dict[tuple[str, str], int] = {}
         self._circuit_open: set[tuple[str, str]] = set()
         self._probe_due: dict[tuple[str, str], float] = {}
+        self._resume = 0.0
+        self._feed_resume = 0.0
+        self._denial = ""
+        self._opened = {"20270104", "20270105"}
         self._last_request_at: float | None = None
 
     def start_cycle(self) -> None:
         self._cache.clear()
         self._consecutive_request_failures.clear()
         self._circuit_open.clear()
-        self._last_request_at = None
 
     def close(self) -> None:
         try:
@@ -148,6 +202,8 @@ class CGVClient:
         *,
         expect_showtimes: bool = False,
     ) -> FetchResult:
+        if self.monotonic() < self._resume:
+            return FetchResult([], self._denial + " 대기 중", error_kind="cooldown")
         if breaker_key in self._circuit_open:
             return FetchResult([], "이번 사이클 해당 극장 CGV 회로차단기가 열렸습니다.", error_kind="circuit")
         self._throttle()
@@ -159,6 +215,14 @@ class CGVClient:
             self._record_failure(breaker_key)
             return FetchResult([], f"네트워크 오류({type(exc).__name__})", error_kind="network")
 
+        if response.status_code in (403, 429):
+            delay = 1800
+            retry = response.headers.get("Retry-After", "")
+            if retry.isdigit() and len(retry) <= 10:
+                delay = max(delay, int(retry))
+            self._resume = self.monotonic() + delay
+            self._denial = f"HTTP {response.status_code}"
+            logger.warning("CGV %s · 직접 조회 %d초 중지", self._denial, delay)
         if response.status_code != 200:
             self._record_failure(breaker_key)
             return FetchResult(
@@ -294,8 +358,26 @@ class CGVClient:
             )
         return matched
 
+    def _public_times(self, dates):
+        if self.monotonic() < self._feed_resume:
+            raise ValueError("feed paused")
+        response = requests.get(CHANNEL, timeout=(5, 10), allow_redirects=False)
+        if response.status_code in (403, 429):
+            self._feed_resume = self.monotonic() + 1800
+        if response.status_code != 200:
+            raise ValueError("channel unavailable")
+        parser = OpeningLinks()
+        parser.feed(response.content.decode("utf-8"))
+        parser.close()
+        if not parser.valid:
+            raise ValueError("no valid IMAX links")
+        return sorted((d, t) for d, t in parser.entries if d in dates)
+
     def scan_watcher(self, watcher: dict[str, Any], today: date | None = None) -> dict[str, Any]:
         dates = self.active_dates(watcher, today=today)
+        dune = watcher["id"] == DUNE_WATCH and watcher["theater_code"] == "0013"
+        if dune:
+            dates.sort(key=lambda d: (d in self._opened, d))
         schedules: list[dict[str, Any]] = []
         failed_dates: list[str] = []
         errors: dict[str, str] = {}
@@ -311,7 +393,12 @@ class CGVClient:
                 error_kinds[date_raw] = result.error_kind or "unknown"
                 continue
             has_rows |= bool(result.rows)
-            schedules.extend(self._filter_rows(watcher, date_raw, result.rows))
+            rows = result.rows
+            if dune:
+                rows = [row for row in rows if str(row.get("siteNo", "0013")) == "0013"
+                        and str(row.get("scnYmd", date_raw)) == date_raw
+                        and str(row.get("movNo", "30001790")) == "30001790"]
+            schedules.extend(self._filter_rows(watcher, date_raw, rows))
         # An empty future schedule is normal. Confirm the site still serves
         # real rows, at most every five minutes while healthy.
         site = (watcher["theater_code"], watcher.get("co_cd", "A420"))
@@ -325,8 +412,37 @@ class CGVClient:
                     break
             else:
                 provider_error = "CGV 오늘·내일 상영표 모두 확인 불가"
+        source = "CGV"
+        if dune and dates:
+            combined = {(item["date_raw"], item["start"]): item for item in schedules}
+            if failed_dates or provider_error or any(
+                d in dates and not any(key[0] == d for key in combined)
+                for d in ("20270104", "20270105")
+            ):
+                try:
+                    public = self._public_times(dates)
+                except (ValueError, requests.RequestException) as exc:
+                    logger.warning("공개 채널 확인 실패: %s", type(exc).__name__)
+                    provider_error = "CGV 및 공개 공지 확인 불완전 " + self._denial
+                else:
+                    source = "공개 공지 @cgvimax" if not combined else "CGV + 공개 공지 @cgvimax"
+                    logger.info("공개 공지 @cgvimax 듄 IMAX %d회 · %s", len(public),
+                                {d: sum(day == d for day, _ in public) for d in dates})
+                    for day, start in public:
+                        combined.setdefault((day, start), dict(
+                            provider="cgv", date_raw=day, date=_fmt_date(day), start=start,
+                            end="?", grade="IMAX", source="@cgvimax"))
+                    failed_dates, errors, error_kinds, provider_error = [], {}, {}, None
+            schedules = []
+            for (day, start), item in combined.items():
+                self._opened.add(day)
+                if not known_openings(day, start):
+                    item.update(movie="듄-파트 3", hall="IMAX관")
+                    schedules.append(item)
+            logger.info("감시 경로 %s · 총 %d회 · 기존 14회 제외 후 %d회", source, len(combined), len(schedules))
         schedules.sort(key=lambda item: (item["date_raw"], item["movie"], item["hall"], item["start"]))
         return {
+            "source": source,
             "provider_error": provider_error,
             "schedules": schedules,
             "failed_dates": failed_dates,
