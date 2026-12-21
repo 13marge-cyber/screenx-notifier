@@ -96,6 +96,10 @@ def cmd_check(config_path: str) -> int:
 def _preflight_cgv(watcher: dict[str, Any], providers: Any, today, seen: set[tuple[str, str]]) -> int:
     warnings = 0
     client = providers.cgv
+    from src.cgv import DUNE_WATCH
+    if watcher["id"] == DUNE_WATCH:
+        print("듄 IMAX: 첫 감시 주기에서 CGV 및 필요시 공개 채널 점검")
+        return 0
     key = (watcher["theater_code"], watcher.get("co_cd", "A420"))
     if key not in seen:
         seen.add(key)
