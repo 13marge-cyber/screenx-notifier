@@ -39,6 +39,19 @@ jobs:
             exit 0
           fi
 
+          # Only fetch the current settings if a restart is under consideration.
+          end=$(gh api "repos/${{ github.repository }}/contents/config.loop.yaml?ref=main" \
+            -H "Accept: application/vnd.github.raw+json" | ruby -ryaml -rdate -e '
+              cfg = YAML.safe_load(STDIN.read, permitted_classes: [Date])
+              dates = cfg.fetch("watchers").select { |w| w.fetch("enabled", true) }.flat_map { |w| w.fetch("dates") }
+              puts dates.map { |d| Date.iso8601(d.to_s) }.max || abort("No enabled dates")
+            ')
+          if [[ -z "$end" ]]; then exit 1; fi
+          if [[ "$(TZ=Asia/Seoul date +%F)" > "$end" ]]; then
+            echo "감시 기간 종료 ($end) - 재시작 생략"
+            exit 0
+          fi
+
           if [ "$running" -gt 0 ]; then
             echo "실행 중인 감시는 있으나 후속 대기가 없음 → 후속 실행 생성"
             gh workflow run watch-loop.yml --repo "${{ github.repository }}" --ref main
