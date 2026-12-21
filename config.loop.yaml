@@ -1,4 +1,4 @@
-# 영화 예매 알리미 v5.1 — CGV IMAX + 메가박스 DOLBY CINEMA
+# 영화 예매 알리미 v5.2 — CGV IMAX + 메가박스 DOLBY CINEMA
 # 모든 사용자 표시 시간은 코드에서 Asia/Seoul(KST)로 고정합니다.
 # Telegram 비밀값은 GitHub Secrets에서만 읽습니다.
 # 필요 Secret: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_IDS (개인 chat id 정확히 1개)
@@ -18,14 +18,14 @@ monitor:
 
 cgv:
   timeout_seconds: 6
-  request_delay_seconds: 0.2
+  request_delay_seconds: 2.0
   circuit_breaker_failures: 3
 
 log_level: "INFO"
 
 watchers:
   - id: "cgv_yongsan_dune3_imax_20270104_08"
-    name: "CGV 용산 IMAX · 듄 파트 3 · 1/4-8"
+    name: "CGV 용산 IMAX · 듄 파트 3 · 1/4-8 (CGV·공개 공지)"
     enabled: true
     provider: "cgv"
     theater_code: "0013"
