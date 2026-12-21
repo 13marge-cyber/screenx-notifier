@@ -35,13 +35,30 @@ jobs:
           python --version
           python -m pip freeze
 
+      - name: 한국 시간 기준 감시 기간 확인
+        id: period
+        run: |
+          python - <<'PYTHON'
+          import os
+          from src.config import load_config, enabled_watchers
+          from src.timeutil import today_kst
+          cfg = load_config("config.loop.yaml", require_secrets=False)
+          end = max(d for w in enabled_watchers(cfg) for d in w["dates"])
+          active = today_kst().isoformat() <= end
+          print("감시 종료일", end, "활성", active)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"active={str(active).lower()}", file=output)
+          PYTHON
+
       - name: 사전 점검
+        if: steps.period.outputs.active == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
         run: python main.py --config config.loop.yaml preflight
 
       - name: 후속 실행 정확히 1개 선예약
+        if: steps.period.outputs.active == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -86,6 +103,7 @@ jobs:
           exit 0
 
       - name: 1분 감시 (내부 315분 / 외부 325분 제한)
+        if: steps.period.outputs.active == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
@@ -95,7 +113,7 @@ jobs:
             python main.py --config config.loop.yaml monitor --runtime-minutes 315
 
       - name: 상태 체크포인트 커밋
-        if: always() && !cancelled()
+        if: always() && !cancelled() && steps.period.outputs.active == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
